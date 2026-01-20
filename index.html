@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bullet Time Duel</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #0b0e14;
+      color: #e6e9ef;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+    canvas {
+      display: block;
+      margin: 0 auto;
+      background: radial-gradient(circle at center, #1a1f2b, #07090f);
+      box-shadow: 0 0 40px rgba(0,0,0,0.8);
+    }
+    .hud {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 40px;
+      font-weight: bold;
+    }
+    .hint {
+      position: fixed;
+      bottom: 10px;
+      width: 100%;
+      text-align: center;
+      font-size: 12px;
+      opacity: 0.8;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div id="p1">Player 1 HP: 100</div>
+    <div id="bt">Bullet Time: OFF</div>
+    <div id="p2">Player 2 HP: 100</div>
+  </div>
+  <div class="hint">
+    P1: WASD + F to shoot | P2: Arrow Keys + L to shoot | Hold SPACE for Bullet Time
+  </div>
+  <canvas id="game" width="1280" height="720"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    let timeScale = 1;
+    const keys = {};
+
+    document.addEventListener('keydown', e => keys[e.code] = true);
+    document.addEventListener('keyup', e => keys[e.code] = false);
+
+    class Player {
+      constructor(x, y, color, controls) {
+        this.x = x;
+        this.y = y;
+        this.r = 18;
+        this.hp = 100;
+        this.color = color;
+        this.controls = controls;
+        this.cooldown = 0;
+      }
+
+      update(dt) {
+        const speed = 220 * dt * timeScale;
+        if (keys[this.controls.up]) this.y -= speed;
+        if (keys[this.controls.down]) this.y += speed;
+        if (keys[this.controls.left]) this.x -= speed;
+        if (keys[this.controls.right]) this.x += speed;
+
+        this.x = Math.max(this.r, Math.min(canvas.width - this.r, this.x));
+        this.y = Math.max(this.r, Math.min(canvas.height - this.r, this.y));
+
+        if (this.cooldown > 0) this.cooldown -= dt * timeScale;
+        if (keys[this.controls.shoot] && this.cooldown <= 0) {
+          shoot(this);
+          this.cooldown = 0.25;
+        }
+      }
+
+      draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+      }
+    }
+
+    class Bullet {
+      constructor(x, y, vx, vy, owner) {
+        this.x = x;
+        this.y = y;
+        this.vx = vx;
+        this.vy = vy;
+        this.owner = owner;
+        this.r = 4;
+      }
+
+      update(dt) {
+        this.x += this.vx * dt * timeScale;
+        this.y += this.vy * dt * timeScale;
+      }
+
+      draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd166';
+        ctx.fill();
+      }
+    }
+
+    class Wall {
+      constructor(x, y, w, h) {
+        this.x = x;
+        this.y = y;
+        this.w = w;
+        this.h = h;
+      }
+
+      draw() {
+        ctx.fillStyle = '#3a3f5a';
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+      }
+    }
+
+    const walls = [
+      new Wall(300, 200, 200, 40),
+      new Wall(780, 480, 200, 40),
+      new Wall(580, 320, 40, 200)
+    ];
+
+    const p1 = new Player(200, 360, '#ef476f', {
+      up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', shoot: 'KeyF'
+    });
+
+    const p2 = new Player(1080, 360, '#06d6a0', {
+      up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', shoot: 'KeyL'
+    });
+
+    const bullets = [];
+
+    function shoot(player) {
+      const target = player === p1 ? p2 : p1;
+      const dx = target.x - player.x;
+      const dy = target.y - player.y;
+      const len = Math.hypot(dx, dy);
+      const speed = 900;
+      bullets.push(new Bullet(
+        player.x, player.y,
+        (dx / len) * speed,
+        (dy / len) * speed,
+        player
+      ));
+    }
+
+    function collideCircleRect(c, r) {
+      const cx = Math.max(r.x, Math.min(c.x, r.x + r.w));
+      const cy = Math.max(r.y, Math.min(c.y, r.y + r.h));
+      const dx = c.x - cx;
+      const dy = c.y - cy;
+      return dx * dx + dy * dy < c.r * c.r;
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = (now - last) / 1000;
+      last = now;
+
+      timeScale = keys['Space'] ? 0.25 : 1;
+      document.getElementById('bt').textContent = 'Bullet Time: ' + (timeScale < 1 ? 'ON' : 'OFF');
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      walls.forEach(w => w.draw());
+
+      p1.update(dt);
+      p2.update(dt);
+      p1.draw();
+      p2.draw();
+
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.update(dt);
+        b.draw();
+
+        walls.forEach(w => {
+          if (collideCircleRect(b, w)) bullets.splice(i, 1);
+        });
+
+        [p1, p2].forEach(p => {
+          if (p !== b.owner) {
+            const dx = b.x - p.x;
+            const dy = b.y - p.y;
+            if (dx * dx + dy * dy < (p.r + b.r) ** 2) {
+              p.hp -= 20;
+              bullets.splice(i, 1);
+            }
+          }
+        });
+
+        if (b.x < 0 || b.x > canvas.width || b.y < 0 || b.y > canvas.height) {
+          bullets.splice(i, 1);
+        }
+      }
+
+      document.getElementById('p1').textContent = 'Player 1 HP: ' + p1.hp;
+      document.getElementById('p2').textContent = 'Player 2 HP: ' + p2.hp;
+
+      if (p1.hp <= 0 || p2.hp <= 0) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '48px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(p1.hp <= 0 ? 'Player 2 Wins' : 'Player 1 Wins', canvas.width / 2, canvas.height / 2);
+        return;
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
